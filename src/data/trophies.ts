@@ -6,8 +6,8 @@ export type TrophyDef = {
   imageFilename?: string;
   /** Teacher trophies use assets/trophies/teacher; personal trophies use assets/trophies/personal. */
   assetKind?: 'teacher' | 'personal';
-  /** Medals use the separate medal display, never the cup shelf. */
-  displayKind?: 'medal';
+  /** Medals and certificates each have their own display, separate from cups. */
+  displayKind?: 'medal' | 'certificate';
   /** The image includes its own hanging ribbon. */
   includesRibbon?: boolean;
   /** Marks a real-world trophy that was recreated inside the game. */
@@ -67,7 +67,18 @@ export const CESARIA_CHAMPION_TROPHY_THEME_ID =
 export const LANDRA_CHAMPION_TROPHY_THEME_ID = 'landra_kiryat_ono_champion';
 export const LANDRA_CHESS_MEDAL_THEME_ID = 'landra_silver_chess_medal';
 
+export const CESARIA_CHESS_CERTIFICATE_THEME_ID = 'cesaria_chess_excellence_first_rating';
+
 export const PERSONAL_TROPHY_THEMES: TrophyDef[] = [
+  {
+    id: CESARIA_CHESS_CERTIFICATE_THEME_ID,
+    nameHe: 'תעודת הצטיינות בשחמט',
+    emoji: '📜',
+    imageFilename: 'cesaria-chess-excellence-first-rating.png',
+    assetKind: 'personal',
+    displayKind: 'certificate',
+    realWorld: true,
+  },
   {
     id: LANDRA_CHAMPION_TROPHY_THEME_ID,
     nameHe: 'גביע אלופה – מועדון השחמט קריית אונו',
@@ -187,7 +198,18 @@ export const LANDRA_PERSONAL_MEDAL_GRANT: PersonalTrophyGrant = {
   },
 };
 
+export const CESARIA_CHESS_CERTIFICATE_GRANT: PersonalTrophyGrant = {
+  studentNames: [...CESARIA_REAL_TROPHY_GRANT.studentNames],
+  trophy: {
+    id: 'personal:cesaria:chess-excellence-first-rating',
+    trophyTheme: CESARIA_CHESS_CERTIFICATE_THEME_ID,
+    caption: 'על צבירת דירוג ראשון והצלחה מדהימה בתחרות הארצית! אני גאה בהישג המרשים ומאחל המשך הצלחה!',
+    awardedAt: 0,
+  },
+};
+
 export const PERSONAL_TROPHY_GRANTS: PersonalTrophyGrant[] = [
+  CESARIA_CHESS_CERTIFICATE_GRANT,
   LANDRA_PERSONAL_TROPHY_GRANT,
   LANDRA_PERSONAL_MEDAL_GRANT,
   CESARIA_REAL_TROPHY_GRANT,
@@ -221,6 +243,10 @@ export function previewCesariaDraftAwards(trophies: TrophyGrantEntry[]): TrophyG
 
 export function isMedalTheme(themeId: string): boolean {
   return getTrophyDefinition(themeId)?.displayKind === 'medal';
+}
+
+export function isCertificateTheme(themeId: string): boolean {
+  return getTrophyDefinition(themeId)?.displayKind === 'certificate';
 }
 
 function normalizedStudentName(name: string): string {

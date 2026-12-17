@@ -7,6 +7,7 @@ import {
 } from '../../data/collectionCompletionAwards';
 import {
   ALL_TROPHY_ROOM_SLOTS,
+  CERTIFICATE_DISPLAY_SLOTS,
   COLLECTION_DISPLAY_SLOTS,
   COLLECTION_THEME_SLOT_ID,
   TROPHY_DISPLAY_SLOTS,
@@ -19,6 +20,7 @@ import {
   applyPersonalTrophyGrants,
   getTrophyDefinition,
   isMedalTheme,
+  isCertificateTheme,
   previewCesariaDraftAwards,
 } from '../../data/trophies';
 import { roomAssetUrl } from '../../lib/assetUrls';
@@ -256,9 +258,16 @@ export default function TrophyRoom({ student }: Props) {
    */
   const chronologicalTrophies = useMemo(
     () =>
-      trophies.filter(trophy => !isMedalTheme(trophy.trophyTheme)).sort(
+      trophies.filter(trophy => !isMedalTheme(trophy.trophyTheme) && !isCertificateTheme(trophy.trophyTheme)).sort(
         (first, second) => first.awardedAt - second.awardedAt
       ),
+    [trophies]
+  );
+
+  const chronologicalCertificates = useMemo(
+    () => trophies.filter(trophy => isCertificateTheme(trophy.trophyTheme)).sort(
+      (first, second) => first.awardedAt - second.awardedAt
+    ),
     [trophies]
   );
 
@@ -352,7 +361,7 @@ export default function TrophyRoom({ student }: Props) {
 
       {activeCesariaPreview && (
         <p className="mb-3 text-center text-sm font-bold text-yellow-100">
-          תצוגה מקדימה של חדר קיסריה · הפרסים החדשים מוצגים זמנית כסמלים · ללא שמירה
+          תצוגה מקדימה של חדר קיסריה · ללא שמירה
         </p>
       )}
 
@@ -400,6 +409,25 @@ export default function TrophyRoom({ student }: Props) {
             );
           })}
 
+          {CERTIFICATE_DISPLAY_SLOTS.map((slot, index) => {
+            const certificate = chronologicalCertificates[index];
+            if (!certificate) return null;
+            return (
+              <button
+                key={slot.id}
+                type="button"
+                aria-label={`פתיחת ${getTrophyDefinition(certificate.trophyTheme)?.nameHe ?? 'תעודת הצטיינות'}`}
+                className="group absolute z-20 flex items-center justify-center rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-yellow-200/80"
+                style={slotStyle(slot)}
+                onClick={() => setSelectedDisplay({ kind: 'trophy', trophy: certificate })}
+              >
+                <TrophyVisual themeId={certificate.trophyTheme}
+                  className="h-[96%] w-[96%] transition-transform duration-200 group-hover:scale-105"
+                  imageClassName="drop-shadow-sm" fallbackClassName="text-2xl" />
+              </button>
+            );
+          })}
+
           {showSlotDebug &&
             ALL_TROPHY_ROOM_SLOTS.map(slot => (
               <SlotDebugOverlay key={slot.id} slot={slot} />
@@ -412,6 +440,21 @@ export default function TrophyRoom({ student }: Props) {
           יש עוד {overflowTrophies} גביעים מעבר ל־12 מקומות התצוגה הקיימים.
           הם נשמרים בחשבון ולא אובדים; לפני שנגיע למצב כזה נוסיף אגף תצוגה
           נוסף.
+        </div>
+      )}
+
+      {chronologicalCertificates.length > CERTIFICATE_DISPLAY_SLOTS.length && (
+        <div className="mt-3 rounded-xl border border-yellow-300/20 bg-magic-panel p-3 text-center">
+          <h3 className="mb-2 font-bold text-yellow-200">תעודות נוספות</h3>
+          <div className="flex flex-wrap justify-center gap-3">
+            {chronologicalCertificates.slice(CERTIFICATE_DISPLAY_SLOTS.length).map(certificate => (
+              <button key={certificate.id} type="button" className="w-36 rounded border border-yellow-300/25 p-2"
+                onClick={() => setSelectedDisplay({ kind: 'trophy', trophy: certificate })}>
+                <TrophyVisual themeId={certificate.trophyTheme} className="h-24 w-full" fallbackClassName="text-3xl" />
+                <span className="text-xs text-yellow-100">{getTrophyDefinition(certificate.trophyTheme)?.nameHe ?? 'תעודת הצטיינות'}</span>
+              </button>
+            ))}
+          </div>
         </div>
       )}
 
@@ -597,12 +640,23 @@ function AwardDetailsModal({
     const definition = getTrophyDefinition(selected.trophy.trophyTheme);
     const name = definition?.nameHe ?? 'גביע מיוחד';
 
+    if (definition?.displayKind === 'certificate') {
+      return (
+        <Modal open onClose={onClose} title={name} size="wide">
+          <TrophyVisual definition={definition} className="mx-auto w-full"
+            imageClassName="!h-auto max-h-[68vh] rounded-sm object-contain" fallbackClassName="text-6xl" />
+          <p className="mt-4 text-center text-sm font-bold leading-6 text-yellow-100">{selected.trophy.caption}</p>
+          <button type="button" onClick={onClose} className="mx-auto mt-4 block rounded-xl bg-magic-accent px-6 py-2 font-bold text-magic-bg">סגירה</button>
+        </Modal>
+      );
+    }
+
     return (
       <Modal open onClose={onClose} title={name}>
         <div className="text-center">
           {definition?.displayKind === 'medal' ? (
             <div className="relative mx-auto mb-4 flex w-[18rem] max-w-full flex-col items-center justify-center">
-              <MedalRibbon />
+              {!definition.includesRibbon && <MedalRibbon />}
               <TrophyVisual definition={definition} className="-mt-1 h-[15rem] w-[15rem] max-w-full" fallbackClassName="text-7xl" />
             </div>
           ) : (

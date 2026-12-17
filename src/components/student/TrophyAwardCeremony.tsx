@@ -34,6 +34,8 @@ export function TrophyAwardCeremony({
 }: Props) {
   const definition = getTrophyDefinition(trophy.trophyTheme);
   const name = definition?.nameHe ?? 'גביע מיוחד';
+  const isCertificate = definition?.displayKind === 'certificate';
+  const isMedal = definition?.displayKind === 'medal';
 
   useEffect(() => {
     playGameSound('trophy');
@@ -44,7 +46,7 @@ export function TrophyAwardCeremony({
       className="fixed inset-0 z-[70] flex items-center justify-center overflow-hidden bg-black/80 p-4 backdrop-blur-md"
       role="dialog"
       aria-modal="true"
-      aria-label="קבלת גביע חדש"
+      aria-label={isCertificate ? "קבלת תעודת הצטיינות" : isMedal ? "קבלת מדליה חדשה" : "קבלת גביע חדש"}
     >
       <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(250,204,21,0.22),transparent_58%)]" />
 
@@ -72,21 +74,25 @@ export function TrophyAwardCeremony({
           </div>
 
           <h2 className="mt-3 text-3xl font-black text-yellow-300 drop-shadow sm:text-4xl">
-            {definition?.realWorld
-              ? 'הגביע שלך הגיע לממלכה!'
-              : 'הוענק לך גביע חדש!'}
+            {isCertificate
+              ? 'תעודת ההצטיינות שלך הגיעה לממלכה!'
+              : isMedal
+                ? 'המדליה שלך הגיעה לממלכה!'
+                : definition?.realWorld
+                  ? 'הגביע שלך הגיע לממלכה!'
+                  : 'הוענק לך גביע חדש!'}
           </h2>
 
           <p className="mt-2 text-sm text-purple-200/80">
             כל הכבוד, {studentName}!
           </p>
 
-          <div className="relative mx-auto my-6 flex h-72 w-56 max-w-full items-center justify-center">
+          <div className={`relative mx-auto my-6 flex max-w-full items-center justify-center ${isCertificate ? 'h-48 w-full sm:h-60' : 'h-72 w-56'}`}>
             <div className="absolute inset-8 animate-ping rounded-full border border-yellow-300/20" />
             <div className="absolute inset-2 rounded-full bg-yellow-300/10 blur-2xl" />
             <TrophyVisual
               definition={definition}
-              className="relative h-full w-full animate-bounce"
+              className={`relative h-full w-full ${isCertificate ? '' : 'animate-bounce'}`}
               fallbackClassName="text-8xl drop-shadow-[0_0_25px_rgba(250,204,21,0.7)]"
             />
           </div>
@@ -110,7 +116,7 @@ export function TrophyAwardCeremony({
 
           {remainingCount > 0 && (
             <div className="mt-4 text-xs font-bold text-fuchsia-200">
-              מחכים לך עוד {remainingCount} גביעים חדשים
+              מחכים לך עוד {remainingCount} פרסים חדשים
             </div>
           )}
 
@@ -119,7 +125,7 @@ export function TrophyAwardCeremony({
             onClick={onComplete}
             className="mt-6 w-full rounded-2xl bg-gradient-to-l from-yellow-300 to-amber-400 px-6 py-4 text-base font-black text-amber-950 shadow-lg transition-transform hover:scale-[1.02]"
           >
-            {remainingCount > 0 ? 'לגביע הבא ✨' : 'לקחת לחדר הפרסים 🏆'}
+            {remainingCount > 0 ? 'לפרס הבא ✨' : 'לקחת לחדר הפרסים 🏆'}
           </button>
         </div>
       </div>
