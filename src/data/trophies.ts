@@ -57,6 +57,9 @@ export const TROPHY_THEMES: TrophyDef[] = [
 export const CESARIA_REAL_TROPHY_THEME_ID =
   'cesaria_summer_u6_third_2026';
 
+export const CESARIA_CHAMPION_TROPHY_THEME_ID =
+  'cesaria_israel_u6_champion_2026';
+
 export const PERSONAL_TROPHY_THEMES: TrophyDef[] = [
   {
     id: CESARIA_REAL_TROPHY_THEME_ID,
@@ -66,6 +69,15 @@ export const PERSONAL_TROPHY_THEMES: TrophyDef[] = [
     assetKind: 'personal',
     realWorld: true,
     detailLineHe: 'ראשון לציון · יולי 2026',
+  },
+  {
+    id: CESARIA_CHAMPION_TROPHY_THEME_ID,
+    nameHe: 'גביע אלופת ישראל עד גיל 6',
+    emoji: '🏆',
+    imageFilename: 'cesaria-israel-u6-champion-2026.png',
+    assetKind: 'personal',
+    realWorld: true,
+    detailLineHe: '2026',
   },
 ];
 
@@ -92,8 +104,19 @@ export const CESARIA_REAL_TROPHY_GRANT: PersonalTrophyGrant = {
   },
 };
 
+export const CESARIA_CHAMPION_TROPHY_GRANT: PersonalTrophyGrant = {
+  studentNames: [...CESARIA_REAL_TROPHY_GRANT.studentNames],
+  trophy: {
+    id: 'personal:cesaria:israel-u6-champion-2026',
+    trophyTheme: CESARIA_CHAMPION_TROPHY_THEME_ID,
+    caption: 'זכייה בתואר אלופת ישראל בשחמט עד גיל 6 לשנת 2026',
+    awardedAt: 0,
+  },
+};
+
 export const PERSONAL_TROPHY_GRANTS: PersonalTrophyGrant[] = [
   CESARIA_REAL_TROPHY_GRANT,
+  CESARIA_CHAMPION_TROPHY_GRANT,
 ];
 
 function normalizedStudentName(name: string): string {
