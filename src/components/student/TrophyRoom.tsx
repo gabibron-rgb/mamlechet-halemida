@@ -14,9 +14,12 @@ import {
   type TrophyRoomSlotCategory,
 } from '../../data/trophyRoomSlots';
 import { THEMES } from '../../data/themes';
+import { normalizeAchievementRecords } from '../../data/achievements';
 import {
-  CESARIA_REAL_TROPHY_GRANT,
+  applyPersonalTrophyGrants,
   getTrophyDefinition,
+  isMedalTheme,
+  previewCesariaDraftAwards,
 } from '../../data/trophies';
 import { roomAssetUrl } from '../../lib/assetUrls';
 import { useGameStore, type StudentState } from '../../store/useGameStore';
@@ -28,6 +31,54 @@ type Props = {
 };
 
 type TrophyEntry = StudentState['trophies'][number];
+
+type CesariaRoomPreview = {
+  trophies: TrophyEntry[];
+  achievementRecords: ReturnType<typeof normalizeAchievementRecords>;
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function parseCesariaRoomPreview(raw: string): CesariaRoomPreview {
+  const data: unknown = JSON.parse(raw);
+  if (
+    !isRecord(data) ||
+    typeof data.name !== 'string' ||
+    !['קיסריה', 'קיסריה טראכטנברג'].includes(data.name.trim().replace(/\s+/g, ' ')) ||
+    !Array.isArray(data.trophies) ||
+    !Array.isArray(data.achievementRecords)
+  ) {
+    throw new Error('נתוני התצוגה אינם תקינים או אינם שייכים לקיסריה.');
+  }
+
+  const trophies: TrophyEntry[] = data.trophies.map((entry: unknown) => {
+    if (
+      !isRecord(entry) ||
+      typeof entry.id !== 'string' ||
+      typeof entry.trophyTheme !== 'string' ||
+      typeof entry.caption !== 'string' ||
+      typeof entry.awardedAt !== 'number' ||
+      !Number.isFinite(entry.awardedAt)
+    ) {
+      throw new Error('נמצא גביע בפורמט לא תקין.');
+    }
+    return {
+      id: entry.id,
+      trophyTheme: entry.trophyTheme,
+      caption: entry.caption,
+      awardedAt: entry.awardedAt,
+    };
+  });
+
+  // The same pure grant logic as login, applied only to this copied snapshot.
+  const result = applyPersonalTrophyGrants({ name: data.name, trophies });
+  return {
+    trophies: previewCesariaDraftAwards(result.student.trophies),
+    achievementRecords: normalizeAchievementRecords(data.achievementRecords),
+  };
+}
 
 type CollectionPrizeEntry = {
   award: CollectionCompletionAward;
@@ -143,7 +194,7 @@ export default function TrophyRoom({ student }: Props) {
   );
 
   const [showLocalPreview, setShowLocalPreview] = useState(false);
-  const [showCesariaPreview, setShowCesariaPreview] = useState(false);
+  const [cesariaPreview, setCesariaPreview] = useState<CesariaRoomPreview | null>(null);
   const [showSlotDebug, setShowSlotDebug] = useState(import.meta.env.DEV);
   const [selectedDisplay, setSelectedDisplay] =
     useState<SelectedDisplay | null>(null);
@@ -151,6 +202,31 @@ export default function TrophyRoom({ student }: Props) {
   const isLocalItemTester =
     import.meta.env.DEV &&
     (student.loginName === 'itemtester' || student.name === 'בודק חפצים');
+
+  // Never display another student's snapshot outside the local QA account.
+  const activeCesariaPreview = isLocalItemTester ? cesariaPreview : null;
+
+  function toggleCesariaPreview() {
+    if (!isLocalItemTester) return;
+    if (activeCesariaPreview) {
+      setCesariaPreview(null);
+      setSelectedDisplay(null);
+      return;
+    }
+
+    const raw = window.prompt('הדבק את ערך room_preview מהשאילתה ב-Supabase:');
+    if (!raw?.trim()) return;
+
+    try {
+      const preview = parseCesariaRoomPreview(raw);
+      setShowLocalPreview(false);
+      setShowSlotDebug(false);
+      setSelectedDisplay(null);
+      setCesariaPreview(preview);
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : 'לא ניתן לטעון את התצוגה.');
+    }
+  }
 
   const collectionSignature = useMemo(
     () =>
@@ -166,18 +242,10 @@ export default function TrophyRoom({ student }: Props) {
     void reconcileAchievements(student.id);
   }, [collectionSignature, reconcileAchievements, student.id]);
 
-  const trophies = showLocalPreview
-    ? SAMPLE_TROPHIES
-    : showCesariaPreview
-      ? [
-          ...student.trophies.filter(
-            trophy => trophy.id !== CESARIA_REAL_TROPHY_GRANT.trophy.id
-          ),
-          {
-            ...CESARIA_REAL_TROPHY_GRANT.trophy,
-            awardedAt: Date.now(),
-          },
-        ]
+  const trophies = activeCesariaPreview
+    ? activeCesariaPreview.trophies
+    : showLocalPreview
+      ? SAMPLE_TROPHIES
       : student.trophies;
 
   /**
@@ -188,16 +256,23 @@ export default function TrophyRoom({ student }: Props) {
    */
   const chronologicalTrophies = useMemo(
     () =>
-      [...trophies].sort(
+      trophies.filter(trophy => !isMedalTheme(trophy.trophyTheme)).sort(
         (first, second) => first.awardedAt - second.awardedAt
       ),
+    [trophies]
+  );
+
+  const chronologicalMedals = useMemo(
+    () => trophies.filter(trophy => isMedalTheme(trophy.trophyTheme)).sort(
+      (first, second) => first.awardedAt - second.awardedAt
+    ),
     [trophies]
   );
 
   const collectionPrizes = useMemo<CollectionPrizeEntry[]>(() => {
     if (showLocalPreview) return SAMPLE_COLLECTION_PRIZES;
 
-    return (student.achievementRecords ?? [])
+    return (activeCesariaPreview?.achievementRecords ?? student.achievementRecords ?? [])
       .map(record => {
         const award = getCollectionCompletionAwardByAchievementId(
           record.achievementId
@@ -206,7 +281,7 @@ export default function TrophyRoom({ student }: Props) {
         return award ? { award, achievedAt: record.achievedAt } : null;
       })
       .filter((entry): entry is CollectionPrizeEntry => entry !== null);
-  }, [showLocalPreview, student.achievementRecords]);
+  }, [showLocalPreview, activeCesariaPreview, student.achievementRecords]);
 
   const collectionPrizeBySlot = useMemo(() => {
     const result = new Map<string, CollectionPrizeEntry>();
@@ -251,7 +326,7 @@ export default function TrophyRoom({ student }: Props) {
             type="button"
             onClick={() => {
               setSelectedDisplay(null);
-              setShowCesariaPreview(false);
+              setCesariaPreview(null);
               setShowLocalPreview(value => !value);
             }}
             className="rounded-xl border border-fuchsia-300/30 bg-fuchsia-500/10 px-4 py-2 text-xs font-black text-fuchsia-100 hover:bg-fuchsia-500/20"
@@ -264,19 +339,21 @@ export default function TrophyRoom({ student }: Props) {
           {isLocalItemTester && (
             <button
               type="button"
-              onClick={() => {
-                setSelectedDisplay(null);
-                setShowLocalPreview(false);
-                setShowCesariaPreview(value => !value);
-              }}
+              onClick={toggleCesariaPreview}
               className="rounded-xl border border-yellow-300/35 bg-yellow-400/10 px-4 py-2 text-xs font-black text-yellow-100 hover:bg-yellow-400/20"
             >
-              {showCesariaPreview
-                ? 'הסתר את גביע קיסריה'
-                : 'הצג את גביע קיסריה'}
+              {activeCesariaPreview
+                ? 'חזרה לחדר בודק חפצים'
+                : 'תצוגה מקדימה של חדר קיסריה'}
             </button>
           )}
         </div>
+      )}
+
+      {activeCesariaPreview && (
+        <p className="mb-3 text-center text-sm font-bold text-yellow-100">
+          תצוגה מקדימה של חדר קיסריה · הפרסים החדשים מוצגים זמנית כסמלים · ללא שמירה
+        </p>
       )}
 
       <div className="overflow-x-auto rounded-[1.75rem] border border-yellow-200/15 bg-[#120f20] shadow-2xl">
@@ -338,11 +415,82 @@ export default function TrophyRoom({ student }: Props) {
         </div>
       )}
 
+      {chronologicalMedals.length > 0 && (
+        <MedalGallery
+          medals={chronologicalMedals}
+          onSelect={trophy => setSelectedDisplay({ kind: 'trophy', trophy })}
+        />
+      )}
+
       <AwardDetailsModal
         selected={selectedDisplay}
         onClose={() => setSelectedDisplay(null)}
       />
     </div>
+  );
+}
+
+/** Fallback hanging ribbon for medal images that do not include one. */
+function MedalRibbon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 86 68" className="h-[56px] w-[72px] shrink-0 sm:h-[64px] sm:w-[82px]">
+      <path d="M4 1 H31 L47 55 L39 64 Z" fill="#163980" stroke="#bdc9e0" strokeWidth=".8" />
+      <path d="M82 1 H55 L39 55 L47 64 Z" fill="#163980" stroke="#bdc9e0" strokeWidth=".8" />
+      <path d="M15 1 H23 L44 57 L39 57 Z M63 1 H71 L47 57 L42 57 Z" fill="#f7f4e9" />
+      <ellipse cx="43" cy="62" rx="5.5" ry="4.5" fill="none" stroke="#d5ab59" strokeWidth="3" />
+    </svg>
+  );
+}
+
+/** A separate royal display beneath the unchanged hall. Six places per row on desktop. */
+function MedalGallery({ medals, onSelect }: {
+  medals: TrophyEntry[];
+  onSelect: (medal: TrophyEntry) => void;
+}) {
+  const slots = Array.from({ length: Math.max(6, Math.ceil(medals.length / 6) * 6) }, (_, index) => medals[index] ?? null);
+  return (
+    <section dir="rtl" aria-label="אוסף המדליות"
+      className="relative mt-5 overflow-hidden rounded-[1.75rem] border-2 border-[#a87932] p-2 shadow-2xl sm:p-3"
+      style={{ background: 'linear-gradient(135deg,#f3d68d 0%,#8d5a20 15%,#ddae55 35%,#f8dfa0 50%,#815019 75%,#dcb365 100%)' }}>
+      <div className="relative rounded-[1.2rem] border-2 border-[#d4a854] px-3 pb-5 pt-3 sm:px-5"
+        style={{ background: 'radial-gradient(ellipse at 50% 0%,#29466f 0%,#101f40 43%,#08152d 100%)', boxShadow: 'inset 0 0 25px #030914' }}>
+        <div className="mx-auto mb-4 max-w-[470px] rounded-xl border border-[#e2be72] px-4 py-2 text-center sm:mb-6"
+          style={{ background: 'linear-gradient(180deg,#203c69,#091931)', boxShadow: '0 2px 8px #0009,inset 0 0 12px #b9903929' }}>
+          <h3 className="text-xl font-black text-[#f7df9a] sm:text-2xl">אוסף המדליות</h3>
+          <p className="mt-1 text-xs text-[#e6c983]">{medals.length} מדליות · לחצו על מדליה להצגת הפרטים</p>
+        </div>
+        <div className="grid grid-cols-2 gap-y-5 sm:grid-cols-3 lg:grid-cols-6">
+          {slots.map((medal, index) => {
+            const definition = medal ? getTrophyDefinition(medal.trophyTheme) : undefined;
+            const name = definition?.nameHe ?? 'מדליה';
+            const rail = <div aria-hidden="true" className="h-[9px] w-full shrink-0 border-y border-[#b58337] shadow-md" style={{ background: 'linear-gradient(180deg,#805221,#ffe4a0 33%,#f5d079 48%,#a56c26 78%,#5f3916)' }} />;
+            if (!medal) return (
+              <div key={`empty-${index}`} aria-hidden="true" className="hidden min-w-0 flex-col items-center lg:flex">
+                {rail}
+                <div className="h-[180px] w-full" />
+              </div>
+            );
+            return (
+              <button key={medal.id} type="button" onClick={() => onSelect(medal)}
+                aria-label={`פתיחת פרטי ${name}`}
+                className="group flex min-w-0 flex-col items-center text-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-yellow-200">
+                {rail}
+                <div className="relative -mt-1 flex w-full flex-col items-center px-2 transition-transform duration-200 group-hover:-translate-y-1">
+                  {!definition?.includesRibbon && <MedalRibbon />}
+                  <TrophyVisual definition={definition}
+                    className={definition?.includesRibbon
+                      ? 'h-[156px] w-[120px] max-w-full sm:h-[174px] sm:w-[134px]'
+                      : '-mt-1 h-[100px] w-[100px] max-w-full sm:h-[110px] sm:w-[110px]'}
+                    fallbackClassName="text-5xl" imageClassName="object-top" />
+                </div>
+                <span className="mx-1 mt-2 flex min-h-[40px] w-[calc(100%-8px)] items-center justify-center rounded-md border border-[#a87932] bg-[#0c1934] px-1.5 py-1 text-[11px] font-bold leading-4 text-[#f7dfa2] sm:text-xs">{name}</span>
+              </button>
+            );
+          })}
+        </div>
+        <div aria-hidden="true" className="mx-auto mt-5 h-px w-4/5" style={{ background: 'linear-gradient(90deg,transparent,#d6ad5a,transparent)' }} />
+      </div>
+    </section>
   );
 }
 
@@ -452,6 +600,12 @@ function AwardDetailsModal({
     return (
       <Modal open onClose={onClose} title={name}>
         <div className="text-center">
+          {definition?.displayKind === 'medal' ? (
+            <div className="relative mx-auto mb-4 flex w-[18rem] max-w-full flex-col items-center justify-center">
+              <MedalRibbon />
+              <TrophyVisual definition={definition} className="-mt-1 h-[15rem] w-[15rem] max-w-full" fallbackClassName="text-7xl" />
+            </div>
+          ) : (
           <div className="relative mx-auto mb-3 mt-0 flex h-[25rem] w-[20rem] max-w-full items-end justify-center">
             <div
               className="absolute inset-x-0 top-0 bottom-7 rounded-[999px] blur-2xl"
@@ -481,6 +635,7 @@ function AwardDetailsModal({
               fallbackClassName="text-[10rem]"
             />
           </div>
+          )}
 
           <div className="mx-auto rounded-3xl border border-yellow-300/25 bg-gradient-to-b from-yellow-300/12 to-yellow-300/5 px-5 py-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_10px_28px_rgba(0,0,0,0.14)]">
             <div className="text-[11px] font-black tracking-[0.22em] text-yellow-100/60">
